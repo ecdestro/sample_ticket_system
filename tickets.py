@@ -7,7 +7,7 @@ from pathlib import Path
 MARKER_RE = re.compile(r"^_# ([A-Z]{4}) #_$")
 ALLOWED_CODES = {"HEAD", "TAGS", "STAT", "BODY"}
 ALLOWED_STATUSES = {"open", "pending", "in-progress", "blocked", "resolved", "closed"}
-MSX_BODY_SIZE = 512
+MAX_BODY_BYTES = 512
 
 def sanitize_text(text: str, allow_newlines: bool = True) -> str:
     cleaned = []
@@ -86,7 +86,7 @@ def parse_ticket(path: Path) -> dict:
         tags.append("malf")
 
     return {
-            "source_file": path_name,
+            "source_file": path.name,
             "head": head or "(untitled)",
             "tags": " ".join(tags),
             "status": status if status in ALLOWED_STATUSES else "open",
