@@ -9,7 +9,7 @@ will create a time-stamped txt file in ./tickets/incoming/ that can be edited in
 
 Ingest existing tickets for db ex:
 ```
-python tickets.py -d ./tickets/incoming --db ./tickets.db
+python tickets.py -d ./tickets/incoming --db ./tickets/tickets.db
 ```
 will take the tickets from the incoming directory and apply them to ./tickets/tickets.db
 
