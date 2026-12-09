@@ -1,0 +1,34 @@
+.TH TICKETS 1 "December 2026" "Local Utility" "User Commands"
+.SH NAME
+tickets \- create, ingest, and search plain-text support tickets backed by SQLite
+.SH SYNOPSIS
+.B tickets.py new
+.RB [ \-t " tags" ]
+.RB [ \-s " status" ]
+.RB [ \-d " dir" ]
+.I title
+.PP
+.B tickets.py ingest
+.RB [ \-d " dir" ]
+.RB [ \-a " archive_dir" ]
+.RB [ \-\-db " db_path" ]
+.PP
+.B tickets.py search
+.RB [ \-s " status" ]
+.RB [ \-t " tag" ]
+.RB [ \-q " query" ]
+.RB [ \-n " limit" ]
+.RB [ \-\-db " db_path" ]
+.SH DESCRIPTION
+.B tickets.py
+provides a lightweight plain-text ticket workflow paired with a SQLite
+database for indexing and querying.
+New tickets are written as timestamped text files so issues can be logged
+quickly without heavy setup, then ingested into SQLite and moved to an
+archive directory.
+.SH FILE FORMAT
+Each ticket file uses four-letter section markers on their own lines:
+.TP
+.B _# HEAD #_
+Short summary line for the ticket.
+.B _# TAGS #_
