@@ -1,5 +1,6 @@
 import argparse
 import re
+import shutil
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -7,7 +8,8 @@ from pathlib import Path
 MARKER_RE = re.compile(r"^_# ([A-Z]{4}) #_$")
 ALLOWED_CODES = {"HEAD", "TAGS", "STAT", "BODY"}
 ALLOWED_STATUSES = {"open", "pending", "in-progress", "blocked", "resolved", "closed"}
-MAX_BODY_BYTES = 512
+MAX_HEAD_BYTES = 32
+MAX_BODY_BYTES = 640
 
 def sanitize_text(text: str, allow_newlines: bool = True) -> str:
     cleaned = []
@@ -74,7 +76,7 @@ def parse_ticket(path: Path) -> dict:
         if tok not in tags:
             tags.append(tok)
 
-    head = sanitize_text(" ".join(sections["HEAD"]), allow_newlines=False).strip()
+    head, truncated = truncate_utf8_bytes((sanitize_text(" ".join(sections["HEAD"]), allow_newlines=False).strip()), MAX_HEAD_BYTES)
     status = sanitize_text(" ".join(sections["STAT"]), allow_newlines=False).strip().lower()
     raw_body = sanitize_text(" ".join(sections["BODY"]), allow_newlines=True).strip()
     body, was_truncated = truncate_utf8_bytes(raw_body, MAX_BODY_BYTES)
@@ -102,7 +104,7 @@ def init_db(db_path: Path) -> sqlite3.Connection:
         CREATE TABLE IF NOT EXISTS tickets (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             source_file TEXT NOT NULL UNIQUE,
-            head TEXT NOT NULL,
+            head TEXT NOT NULL CHECK (LENGTH(CAST(head AS BLOB)) <= 32),
             tags TEXT NOT NULL DEFAULT '',
             status TEXT NOT NULL DEFAULT 'open',
             body TEXT NOT NULL CHECK (LENGTH(CAST(body AS BLOB)) <= 512),
@@ -114,30 +116,32 @@ def init_db(db_path: Path) -> sqlite3.Connection:
     conn.commit()
     return conn
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Create or ingest _# XXXX #_ tickets.")
-    sub = parser.add_subparsers(dest="cmd", required=True)
+def unique_archive_dest(archive_dir: Path, filename: str) -> Path:
+    dest = archive_dir / filename
+    if not dest.exists():
+        return dest
+    stem = Path(filename).stem
+    suffix = Path(filename).suffix
+    counter = 1
+    while True:
+        candidate = archive_dir / f"{stem}_{counter}{suffix}"
+        if not candidate.exists():
+            return candidate
+        counter += 1
 
-    c_new = sub.add_parser("new", help="Create a new ticket file")
-    c_new.add_argument("title")
-    c_new.add_argument("-t", "--tags", default="")
-    c_new.add_argument("-s", "--status", default="open", choices=sorted(ALLOWED_STATUSES))
-    c_new.add_argument("-d", "--dir", default="./tickets/incoming")
+def ingest_tickets(incoming_dir: Path, archive_dir: Path, db_path: Path) -> tuple(int, int):
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    conn = init_db(db_path)
+    moved_files: list[tuple[Path, Path]] = []
+    skipped_duplicates = 0
 
-    c_ing = sub.add_parser("ingest", help="Parse .txt tickets into SQLite")
-    c_ing.add_argument("-d", "--dir", default="./tickets/incoming")
-    c_ing.add_argument("--db", default="./tickets.db")
-
-    args = parser.parse_args()
-    if args.cmd == "new":
-        created = create_ticket(Path(args.dir), args.title, args.tags, args.status)
-        print(created)
-    elif args.cmd == "ingest":
-        conn = init_db(Path(args.db))
+    try:
         with conn:
-            for txt_path in sorted(Path(args.dir).glob("*.txt")):
+            for txt_path in sorted(incoming_dir.glob("*.txt")):
+                if not txt_path.is_file():
+                    continue
                 rec = parse_ticket(txt_path)
-                conn.execute(
+                cur = conn.execute(
                     """
                     INSERT OR IGNORE INTO tickets (source_file, head, tags, status, body, truncated)
                     VALUES (?, ?, ?, ?, ?, ?)
@@ -151,7 +155,101 @@ def main() -> None:
                         1 if rec["truncated"] else 0,
                     ),
                 )
+                if cur.rowcount > 0:
+                    dest = unique_archive_dest(archive_dir, txt_path.name)
+                    moved_files.append((txt_path, dest))
+                else:
+                    skipped_duplicates += 1
+    finally:
         conn.close()
+    
+    for src, dest in moved_files:
+        shutil.move(str(src), str(dest))
+
+    return len(moved_files), skipped_duplicates
+
+def search_tickets(
+        db_path: Path,
+        status: str | None = None,
+        tag: str | None = None,
+        query: str | None = None,
+        limit: int = 20,
+    ) -> list[tuple]:
+    if not db_path.exists():
+        return []
+
+    conn = sqlite3.connect(db_path)
+    clauses: list[str] = []
+    params: list[object] = []
+
+    if status:
+        clauses.append("status = ?")
+        params.append(status.strip().lower())
+
+    if tag:
+        # Space-padded match so "net" does not falsely match with "subnet"
+        clauses.append("(' ' || tags || ' ') LIKE ?")
+        params.append(f"% {tag.strip().lower()} %")
+
+    if query:
+        clauses.append("(head LIKE ? or body LIKE ?)")
+        pattern = f"%{query.strip()}%"
+        params.extend([pattern, pattern])
+
+    sql = "SELECT id, status, tags, head, source_file FROM tickets"
+    if clauses:
+        sql += " WHERE " + " AND ".join(clauses)
+    sql += " ORDER BY id DESC LIMIT ?"
+    params.append(limit)
+
+    try:
+        return conn.execute(sql, params).fetchall()
+    finally:
+        conn.close()
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Create or ingest _# XXXX #_ tickets.")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    c_new = sub.add_parser("new", help="Create a new ticket file")
+    c_new.add_argument("title")
+    c_new.add_argument("-t", "--tags", default="")
+    c_new.add_argument("-s", "--status", default="open", choices=sorted(ALLOWED_STATUSES))
+    c_new.add_argument("-d", "--dir", default="./tickets/incoming")
+
+    c_ing = sub.add_parser("ingest", help="Parse .txt tickets into SQLite")
+    c_ing.add_argument("-d", "--dir", default="./tickets/incoming")
+    c_ing.add_argument("-a", "--archive", default="./tickets/archive")
+    c_ing.add_argument("--db", default="./tickets/tickets.db")
+
+    c_srch = sub.add_parser("search", help="Query tickets in SQLite")
+    c_srch.add_argument("-s", "--status", choices=sorted(ALLOWED_STATUSES))
+    c_srch.add_argument("-t", "--tag", help="Exact single tag match (e.g. malf or hardware)")
+    c_srch.add_argument("-q", "--query", help="Substring search in HEAD or BODY")
+    c_srch.add_argument("-n", "--limit", type=int, default=20, help="Max rows to show")
+    c_srch.add_argument("--db", default="./tickets/tickets.db")
+
+    args = parser.parse_args()
+    if args.cmd == "new":
+        created = create_ticket(Path(args.dir), args.title, args.tags, args.status)
+        print(created)
+    elif args.cmd == "ingest":
+        imported, skipped = ingest_tickets(Path(args.dir), Path(args.archive), Path(args.db))
+        print(f"Imported & archived {imported} | Skipped duplicates: {skipped}")
+    elif args.cmd == "search":
+        rows = search_tickets(
+                Path(args.db),
+                status=args.status,
+                tag=args.tag,
+                query=args.query,
+                limit=args.limit,
+            )
+
+        if not rows:
+            print("No matching tickets.")
+        else:
+            for tid, st, tg, hd, src in rows:
+                print(f"[{tid}] ({st}) [{tg}] {hd} <{src}>")
 
 if __name__ == "__main__":
     main()
