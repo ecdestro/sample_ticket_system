@@ -1,20 +1,10 @@
-# sample_ticket_system
-A sample of a bare-bones ticketing system in SQLite via Python
+# tickets.py
 
-New ticket ex:
-```
-python tickets.py new "Ticket title here" -t "space_delimited_tags" -s open -d ./tickets/incoming
-```
-will create a time-stamped txt file in ./tickets/incoming/ that can be edited in any plaintext editor
+Lightweight plain-text ticket creation and ingestion backed by SQLite. New tickets are written as timestamped `.txt` files for fast capture, then parsed into a SQLite database and moved to an archive directory.
 
-Ingest existing tickets for db ex:
-```
-python tickets.py -d ./tickets/incoming --db ./tickets/tickets.db
-```
-will take the tickets from the incoming directory and apply them to ./tickets/tickets.db
+## Synopsis
 
-Search for tickets in the db file (./tickets/tickets.db by default) ex:
-```
-python tickets.py search -s open -t "printer" -q "toner" -n 5
-```
-will look for open tickets with the printer tag that ask for toner and return up to 5 rows
+```bash
+tickets.py new [-t TAGS] [-s STATUS] [-d DIR] title
+tickets.py ingest [-d DIR] [-a ARCHIVE_DIR] [--db DB_PATH]
+tickets.py search [-s STATUS] [-t TAG] [-q QUERY] [-n LIMIT] [--db DB_PATH]
