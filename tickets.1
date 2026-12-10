@@ -60,7 +60,7 @@ length so multi-byte characters are not split mid-sequence:
 is capped at 32 UTF-8 bytes.
 .IP \(bu 2
 .B BODY
-is capped at 512 UTF-8 bytes.
+is capped at 640 UTF-8 bytes.
 .SH COMMANDS
 .TP
 .B new
@@ -95,7 +95,7 @@ Unprocessed plain-text ticket files.
 .I ./tickets/archive/*.txt
 Processed ticket files moved after successful database insertion.
 .TP
-.I ./tickets.db
+.I ./tickets/tickets.db
 SQLite database storing ingested ticket rows.
 .SH EXAMPLES
 Create an open ticket and ingest pending files:
