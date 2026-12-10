@@ -107,7 +107,7 @@ def init_db(db_path: Path) -> sqlite3.Connection:
             head TEXT NOT NULL CHECK (LENGTH(CAST(head AS BLOB)) <= 32),
             tags TEXT NOT NULL DEFAULT '',
             status TEXT NOT NULL DEFAULT 'open',
-            body TEXT NOT NULL CHECK (LENGTH(CAST(body AS BLOB)) <= 512),
+            body TEXT NOT NULL CHECK (LENGTH(CAST(body AS BLOB)) <= 640),
             truncated INTEGER NOT NULL DEFAULT 0,
             imported_ad TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
