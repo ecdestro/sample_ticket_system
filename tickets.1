@@ -31,4 +31,80 @@ Each ticket file uses four-letter section markers on their own lines:
 .TP
 .B _# HEAD #_
 Short summary line for the ticket.
+.TP
 .B _# TAGS #_
+Space-delimited lowercase tags.
+If parsing detects invalid section markers, a missing heading, or an
+invalid status, the tag
+.B malf
+is appended automatically.
+.TP
+.B _# STAT #_
+Ticket status. Supported values are
+.IR open ,
+.IR pending ,
+.IR in\-progress ,
+.IR blocked ,
+.IR resolved ,
+and
+.IR closed .
+.TP
+.B _# BODY #_
+Multi-line ticket description and notes. Control characters other than
+newlines and tabs are stripped during ingestion.
+.SH LIMITS
+During ingestion, text fields are sanitized and bounded by UTF-8 byte
+length so multi-byte characters are not split mid-sequence:
+.IP \(bu 2
+.B HEAD
+is capped at 32 UTF-8 bytes.
+.IP \(bu 2
+.B BODY
+is capped at 512 UTF-8 bytes.
+.SH COMMANDS
+.TP
+.B new
+Creates a timestamped
+.I .txt
+ticket file in
+.I dir
+(default:
+.IR ./tickets/incoming ).
+.TP
+.B ingest
+Initializes the SQLite database if needed, parses
+.I .txt
+files from
+.I dir
+(default:
+.IR ./tickets/incoming ),
+inserts new records by unique filename, and moves newly imported files into
+.I archive_dir
+(default:
+.IR ./tickets/archive )
+after the transaction commits.
+.TP
+.B search
+Queries the SQLite database for matching tickets ordered by descending ID.
+Tag matching checks whole space-delimited tokens.
+.SH FILES
+.TP
+.I ./tickets/incoming/*.txt
+Unprocessed plain-text ticket files.
+.TP
+.I ./tickets/archive/*.txt
+Processed ticket files moved after successful database insertion.
+.TP
+.I ./tickets.db
+SQLite database storing ingested ticket rows.
+.SH EXAMPLES
+Create an open ticket and ingest pending files:
+.RS
+.nf
+tickets.py new "VPN drops on campus Wi-Fi" -t "vpn wifi" -s open
+tickets.py ingest
+tickets.py search -t malf
+.fi
+.RE
+.SH SEE ALSO
+.BR sqlite3 (1)
